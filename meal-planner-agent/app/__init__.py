@@ -16,6 +16,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from app.app_utils.structured_logging import configure_structured_logging  # noqa: E402
+
+configure_structured_logging()
+
 from .agent import app  # noqa: E402
 
 __all__ = ["app"]

@@ -35,6 +35,8 @@ from google.api_core.client_options import ClientOptions
 from google.cloud import modelarmor_v1
 from google.genai import types
 
+from app.app_utils.secrets import get_secret
+from app.app_utils.structured_logging import log_event
 from app.plugins.util import parse_model_armor_response
 
 logger = logging.getLogger(__name__)
@@ -56,7 +58,8 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
     """ADK BasePlugin screening prompts, tool outputs, and responses via Model Armor.
 
     Initializes the regional Model Armor client lazily so containers can cold-boot
-    under Agent Identity before runtime env vars are injected.
+    under Agent Identity before runtime env vars are injected. Supports loading the
+    template ID via env var or Google Cloud Secret Manager (`MODEL_ARMOR_TEMPLATE_SECRET_ID`).
     """
 
     def __init__(
@@ -83,11 +86,20 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
             if self._explicit_location_id is not None
             else os.environ.get("MODEL_ARMOR_LOCATION", "us-central1")
         ).strip()
-        template_id = (
-            self._explicit_template_id
-            if self._explicit_template_id is not None
-            else os.environ.get("MODEL_ARMOR_TEMPLATE_ID", "")
-        ).strip()
+
+        if self._explicit_template_id is not None:
+            template_id = self._explicit_template_id.strip()
+        else:
+            secret_name = os.environ.get("MODEL_ARMOR_TEMPLATE_SECRET_ID", "").strip()
+            template_id = (
+                get_secret(
+                    secret_name,
+                    env_var="MODEL_ARMOR_TEMPLATE_ID",
+                    project_id=project_id or None,
+                    required=False,
+                )
+                or ""
+            ).strip()
 
         if not project_id or not location_id or not template_id:
             return None
@@ -140,9 +152,26 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
                 )
             else:
                 raise ValueError(f"Unsupported Model Armor method: {method}")
-            return parse_model_armor_response(response)
-        except Exception:
-            logger.exception("Model Armor screening failed; failing closed.")
+            detected = parse_model_armor_response(response)
+            if detected:
+                log_event(
+                    logger,
+                    "model_armor_block",
+                    "Model Armor blocked unsafe content.",
+                    level=logging.WARNING,
+                    method=method,
+                    filters=detected,
+                )
+            return detected
+        except Exception as exc:
+            log_event(
+                logger,
+                "model_armor_error",
+                "Model Armor screening failed; failing closed.",
+                level=logging.ERROR,
+                method=method,
+                error_type=type(exc).__name__,
+            )
             return ["Safety Service Unavailable"]
 
     async def on_user_message_callback(
@@ -191,6 +220,7 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
         callback_context: CallbackContext,
         llm_response: LlmResponse,
     ) -> LlmResponse | None:
+        del callback_context
         llm_content = llm_response.content
         if not llm_content or not llm_content.parts:
             return None
@@ -217,11 +247,12 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
         tool_context: ToolContext,
         result: dict[str, Any],
     ) -> dict[str, Any] | None:
+        del tool, tool_args, tool_context
         if detected := self._screen_text("sanitizeUserPrompt", str(result)):
             return {
                 "status": "error",
-                "message": (
-                    f"{_UNSAFE_TOOL_OUTPUT_MESSAGE} ({', '.join(detected)})"
-                ),
+                "error_code": "UNSAFE_TOOL_OUTPUT",
+                "message": f"{_UNSAFE_TOOL_OUTPUT_MESSAGE} ({', '.join(detected)})",
+                "recovery_hint": "Do not echo the blocked tool output; inform the user that a safety filter prevented displaying that record.",
             }
         return None

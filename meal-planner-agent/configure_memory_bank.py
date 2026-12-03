@@ -8,15 +8,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 from pathlib import Path
 
 import agentplatform
 from agentplatform.types import ReasoningEngineContextSpec
 
 from app.app_utils.memory_config import memory_bank_config
+from app.app_utils.structured_logging import configure_structured_logging, log_event
+
+logger = logging.getLogger("app.configure_memory_bank")
 
 
 def main() -> None:
+    configure_structured_logging()
     parser = argparse.ArgumentParser(
         description="Configure Vertex AI Memory Bank topics on deployed Agent Runtime."
     )
@@ -45,12 +50,22 @@ def main() -> None:
     client = agentplatform.Client(project=project, location=location)
     context_spec = ReasoningEngineContextSpec(memory_bank_config=memory_bank_config)
 
-    print(f"Updating Memory Bank config on {resource_name}...")
+    log_event(
+        logger,
+        "memory_bank_update_start",
+        "Updating Memory Bank customization config on deployed Agent Runtime.",
+        location=location,
+    )
     client.runtimes.update(
         name=resource_name,
         config={"context_spec": context_spec},
     )
-    print("Memory Bank configuration updated successfully.")
+    log_event(
+        logger,
+        "memory_bank_update_complete",
+        "Memory Bank configuration updated successfully.",
+        location=location,
+    )
 
 
 if __name__ == "__main__":

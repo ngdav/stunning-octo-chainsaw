@@ -17,3 +17,9 @@ artifacts/
 .ty/
 .DS_Store
 deployment_metadata.json
+
+# Terraform local state & variable overrides
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars

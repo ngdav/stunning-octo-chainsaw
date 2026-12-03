@@ -12,8 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Runner-wide safety plugins for meal-planner-agent (adapted from safety-plugins)."""
+"""Runner-wide safety, policy, and observability plugins for meal-planner-agent."""
 
+from app.plugins.culinary_policy import CulinaryPolicyGuardrailPlugin
 from app.plugins.model_armor import ModelArmorSafetyFilterPlugin
+from app.plugins.observability_audit import ObservabilityAuditPlugin
 
-__all__ = ["ModelArmorSafetyFilterPlugin"]
+__all__ = [
+    "CulinaryPolicyGuardrailPlugin",
+    "ModelArmorSafetyFilterPlugin",
+    "ObservabilityAuditPlugin",
+]

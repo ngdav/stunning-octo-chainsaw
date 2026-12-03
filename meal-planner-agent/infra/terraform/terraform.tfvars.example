@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (gitignored) and set your values before running terraform plan/apply.
+project_id              = "your-gcp-project-id"
+region                  = "us-central1"
+model_armor_template_id = "meal-planner-guard"
+
+# Optional: populate after `agents-cli deploy` prints the Agent Identity principal
+agent_identity_principal = ""

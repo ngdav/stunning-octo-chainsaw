@@ -1,0 +1,38 @@
+name: AgentOps CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-unit-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: meal-planner-agent
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies (frozen lockfile)
+        run: uv sync --frozen --dev --extra lint
+
+      - name: Run Ruff linter
+        run: uv run ruff check app seed_db.py configure_memory_bank.py tests
+
+      - name: Run Codespell
+        run: uv run codespell app seed_db.py configure_memory_bank.py tests
+
+      - name: Run offline unit test suite
+        run: uv run pytest tests/unit -v

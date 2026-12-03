@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import logging
 import os
 
 from dotenv import load_dotenv
 from google.cloud import firestore
 
+from app.app_utils.structured_logging import configure_structured_logging, log_event
+
+logger = logging.getLogger("app.seed_db")
 DEFAULT_USER_IDS = ("cli-user", "user", "eval-cli-user")
 
 
@@ -169,14 +173,19 @@ def seed_firestore(project_id: str, user_ids: tuple[str, ...]) -> None:
             user_ref.collection("recipes").document(doc_id).set(
                 {**data, "updated_at": now_iso}
             )
-        print(
-            f"Seeded {len(pantry)} pantry items and {len(recipes)} recipes "
-            f"for users/{user_id} in project {project_id}."
+        log_event(
+            logger,
+            "firestore_seeded",
+            "Seeded Firestore pantry items and starter recipes.",
+            user_id=user_id,
+            pantry_count=len(pantry),
+            recipe_count=len(recipes),
         )
 
 
 def main() -> None:
     load_dotenv()
+    configure_structured_logging()
     parser = argparse.ArgumentParser(description="Seed Meal Planner Firestore data.")
     parser.add_argument(
         "--project",

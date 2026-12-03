@@ -17,6 +17,7 @@ dependencies = [
     "fastapi<0.142.0",
     "google-cloud-firestore>=2.20.0,<3.0.0",
     "google-cloud-logging>=3.12.0,<4.0.0",
+    "google-cloud-secret-manager>=2.20.0,<3.0.0",
     "google-cloud-agentplatform[agent-engines]>=2.2.0,<3.0.0",
     "google-cloud-aiplatform[evaluation]>=2.2.0,<3.0.0",
     "protobuf>=6.31.1,<7.0.0",

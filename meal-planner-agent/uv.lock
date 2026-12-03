@@ -1883,6 +1883,7 @@ dependencies = [
     { name = "google-cloud-aiplatform", extra = ["evaluation"] },
     { name = "google-cloud-firestore" },
     { name = "google-cloud-logging" },
+    { name = "google-cloud-secret-manager" },
     { name = "opentelemetry-resourcedetector-gcp" },
     { name = "protobuf" },
 ]
@@ -1919,6 +1920,7 @@ requires-dist = [
     { name = "google-cloud-aiplatform", extras = ["evaluation"], marker = "extra == 'eval'", specifier = ">=2.2.0,<3.0.0" },
     { name = "google-cloud-firestore", specifier = ">=2.20.0,<3.0.0" },
     { name = "google-cloud-logging", specifier = ">=3.12.0,<4.0.0" },
+    { name = "google-cloud-secret-manager", specifier = ">=2.20.0,<3.0.0" },
     { name = "opentelemetry-resourcedetector-gcp", specifier = "<=1.12.0a0" },
     { name = "protobuf", specifier = ">=6.31.1,<7.0.0" },
     { name = "ruff", marker = "extra == 'lint'", specifier = ">=0.4.6,<1.0.0" },
