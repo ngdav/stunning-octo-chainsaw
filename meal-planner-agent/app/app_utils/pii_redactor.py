@@ -33,7 +33,8 @@ _PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _SENSITIVE_KEY_RE = re.compile(
-    r"(?:password|passwd|secret|token|api[_-]?key|authorization|credential)",
+    r"(?:password|passwd|secret|api[_-]?key|authorization|credential"
+    r"|(?:access|auth|bearer|id|refresh|session|api|oauth)[_-]?token|^token$)",
     re.IGNORECASE,
 )
 

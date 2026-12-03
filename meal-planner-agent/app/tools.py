@@ -18,7 +18,11 @@ import re
 from typing import Any
 
 from google.adk.tools import ToolContext
+from google.auth.transport import _mtls_helper, mtls
 from google.cloud import firestore
+from google.cloud.firestore_v1.services.firestore import (
+    client as firestore_gapic_client,
+)
 from opentelemetry import trace
 from pydantic import ValidationError
 
@@ -66,12 +70,57 @@ _QUANTITY_PREFIX_RE = re.compile(
 _firestore_client: Any = None
 
 
+def _should_use_mtls_firestore() -> bool:
+    """Return True when Agent Identity or workload mTLS certificates are active."""
+    if os.environ.get("FIRESTORE_EMULATOR_HOST"):
+        return False
+    use_mtls = os.environ.get("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").strip().lower()
+    if use_mtls == "always":
+        return True
+    if use_mtls == "never":
+        return False
+    try:
+        return bool(
+            _mtls_helper.check_use_client_cert()
+            and mtls.has_default_client_cert_source()
+        )
+    except Exception:
+        return False
+
+
 def get_firestore_client() -> Any:
-    """Return a cached Firestore client targeting the configured GCP project."""
+    """Return a cached Firestore client targeting the configured GCP project.
+
+    The high-level `google-cloud-firestore` client builds a raw gRPC channel to
+    `firestore.googleapis.com` without `ssl_credentials`, which causes `401
+    Unauthenticated` under Agent Identity's mTLS-bound SPIFFE tokens. When mTLS
+    client certificates are active, we attach the GAPIC `FirestoreClient`
+    directly so AIP-4114 auto-mTLS (`firestore.mtls.googleapis.com` + client
+    cert) is honored seamlessly.
+    """
     global _firestore_client
     if _firestore_client is None:
-        project_id = os.environ.get("GOOGLE_CLOUD_PROJECT") or None
-        _firestore_client = firestore.Client(project=project_id)
+        # Agent Runtime sets GOOGLE_CLOUD_PROJECT to the numeric project number,
+        # whereas Cloud Firestore database paths require the string project ID.
+        project_id = (
+            os.environ.get("FIRESTORE_PROJECT_ID")
+            or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            or None
+        )
+        client = firestore.Client(project=project_id)
+        if _should_use_mtls_firestore():
+            gapic = firestore_gapic_client.FirestoreClient(
+                credentials=client._credentials,
+                client_options=client._client_options,
+            )
+            client._firestore_api_internal = gapic
+            log_event(
+                logger,
+                "firestore_mtls_init",
+                "Attached mTLS-enabled GAPIC transport to Firestore client.",
+                endpoint=getattr(gapic, "api_endpoint", "firestore.mtls.googleapis.com"),
+            )
+        _firestore_client = client
     return _firestore_client
 
 

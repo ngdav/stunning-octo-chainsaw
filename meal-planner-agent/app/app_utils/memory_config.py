@@ -14,7 +14,7 @@
 
 """Shared Vertex AI Memory Bank topic configuration (adapted from cross-session-memory)."""
 
-from agentplatform.types import (
+from vertexai.types import (
     ManagedTopicEnum,
     MemoryBankCustomizationConfig,
     MemoryBankCustomizationConfigMemoryTopic,

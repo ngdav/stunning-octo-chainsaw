@@ -306,8 +306,19 @@ def test_pii_redactor_scrubs_sensitive_values_and_keys() -> None:
     assert "123-45-6789" not in cleaned
     assert contains_pii("No sensitive identifiers here.") == []
 
-    scrubbed = redact_value({"api_key": "super-secret", "item": "alice@example.com"})
+    scrubbed = redact_value(
+        {
+            "api_key": "super-secret",
+            "access_token": "secret-tok",
+            "prompt_tokens": 1200,
+            "output_tokens": 250,
+            "item": "alice@example.com",
+        }
+    )
     assert scrubbed["api_key"] == "[REDACTED_SECRET]"
+    assert scrubbed["access_token"] == "[REDACTED_SECRET]"
+    assert scrubbed["prompt_tokens"] == 1200
+    assert scrubbed["output_tokens"] == 250
     assert scrubbed["item"] == "[REDACTED_EMAIL]"
 
 

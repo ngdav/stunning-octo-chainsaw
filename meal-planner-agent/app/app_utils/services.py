@@ -22,11 +22,43 @@ is visible to the others.
 from __future__ import annotations
 
 import functools
+import logging
 import os
+import re
 
 from google.adk.artifacts import GcsArtifactService, InMemoryArtifactService
 from google.adk.cli.service_registry import get_service_registry
 from google.adk.cli.utils.service_factory import create_session_service_from_options
+
+from app.app_utils.structured_logging import log_event
+
+logger = logging.getLogger(__name__)
+_APP_URL_ENGINE_RE = re.compile(
+    r"/locations/(?P<location>[^/]+)/reasoningEngines/(?P<engine_id>[^/]+)"
+)
+
+
+def _resolve_agent_engine_target() -> tuple[str | None, str | None]:
+    """Resolve (agent_engine_id, regional_location) on Agent Runtime.
+
+    Prefers platform env vars, falling back to parsing `APP_URL` and never
+    returning `"global"` for regional Vertex AI Session/Memory Bank endpoints.
+    """
+    engine_id = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_ID") or None
+    location = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION") or None
+
+    if (not engine_id or not location) and (app_url := os.environ.get("APP_URL")):
+        if match := _APP_URL_ENGINE_RE.search(app_url):
+            engine_id = engine_id or match.group("engine_id")
+            location = location or match.group("location")
+
+    if not location or location == "global":
+        env_loc = os.environ.get("GOOGLE_CLOUD_LOCATION")
+        if env_loc and env_loc != "global":
+            location = env_loc
+        else:
+            location = os.environ.get("MODEL_ARMOR_LOCATION", "us-central1")
+    return engine_id, location
 
 SESSION_SERVICE_URI = "shared://session"
 ARTIFACT_SERVICE_URI = "shared://artifact"
@@ -71,13 +103,20 @@ def get_artifact_service():
 @functools.cache
 def get_memory_service():
     """Process-wide memory service: Vertex AI Memory Bank on Agent Runtime, else in-memory."""
-    if agent_engine_id := os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_ID"):
+    agent_engine_id, location = _resolve_agent_engine_target()
+    if agent_engine_id:
         from google.adk.memory import VertexAiMemoryBankService
 
+        log_event(
+            logger,
+            "memory_service_init",
+            "Initialized VertexAiMemoryBankService for Agent Runtime.",
+            location=location,
+            agent_engine_id=agent_engine_id,
+        )
         return VertexAiMemoryBankService(
             project=os.environ.get("GOOGLE_CLOUD_PROJECT"),
-            location=os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
-            or os.environ.get("GOOGLE_CLOUD_LOCATION"),
+            location=location,
             agent_engine_id=agent_engine_id,
         )
     from google.adk.memory import InMemoryMemoryService

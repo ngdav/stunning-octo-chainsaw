@@ -31,7 +31,9 @@ from google.adk.models.llm_response import LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin, CallbackContext
 from google.adk.tools.base_tool import BaseTool
 from google.adk.tools.tool_context import ToolContext
+from google.api_core import exceptions as api_exceptions
 from google.api_core.client_options import ClientOptions
+from google.auth.transport import _mtls_helper, mtls
 from google.cloud import modelarmor_v1
 from google.genai import types
 
@@ -54,6 +56,32 @@ _MODEL_RESPONSE_BLOCKED_MESSAGE = (
 _SAFETY_STATE_KEY = "is_user_prompt_safe"
 
 
+def resolve_model_armor_endpoint(location_id: str) -> str:
+    """Resolve the regional Model Armor endpoint, honoring mTLS / Agent Identity.
+
+    Agent Identity binds access tokens to short-lived SPIFFE X.509 certificates.
+    Explicitly overriding `api_endpoint` bypasses the client SDK's default mTLS
+    hostname switch, so we mirror AIP-4114 detection here and route to
+    `modelarmor.<location>.rep.mtls.googleapis.com` whenever client certificates
+    are active.
+    """
+    use_mtls = os.environ.get("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").strip().lower()
+    if use_mtls == "always":
+        return f"modelarmor.{location_id}.rep.mtls.googleapis.com"
+    if use_mtls == "never":
+        return f"modelarmor.{location_id}.rep.googleapis.com"
+    try:
+        has_mtls = (
+            _mtls_helper.check_use_client_cert()
+            and mtls.has_default_client_cert_source()
+        )
+    except Exception:
+        has_mtls = False
+    if has_mtls:
+        return f"modelarmor.{location_id}.rep.mtls.googleapis.com"
+    return f"modelarmor.{location_id}.rep.googleapis.com"
+
+
 class ModelArmorSafetyFilterPlugin(BasePlugin):
     """ADK BasePlugin screening prompts, tool outputs, and responses via Model Armor.
 
@@ -74,6 +102,7 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
         self._explicit_location_id = location_id
         self._explicit_template_id = template_id
         self._client = client
+        self._injected_client = client is not None
 
     def _resolve_config(self) -> tuple[str, str, str] | None:
         project_id = (
@@ -117,12 +146,38 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
             f"projects/{project_id}/locations/{location_id}/templates/{template_id}"
         )
         if self._client is None:
+            endpoint = resolve_model_armor_endpoint(location_id)
             self._client = modelarmor_v1.ModelArmorClient(
-                client_options=ClientOptions(
-                    api_endpoint=f"modelarmor.{location_id}.rep.googleapis.com"
-                )
+                transport="rest",
+                client_options=ClientOptions(api_endpoint=endpoint),
+            )
+            log_event(
+                logger,
+                "model_armor_client_init",
+                "Initialized regional Model Armor REST client.",
+                endpoint=endpoint,
+                location=location_id,
             )
         return self._client, template_url
+
+    def _call_model_armor(
+        self, client: Any, method: str, template_url: str, cleaned: str
+    ) -> Any:
+        if method == "sanitizeUserPrompt":
+            return client.sanitize_user_prompt(
+                request=modelarmor_v1.SanitizeUserPromptRequest(
+                    name=template_url,
+                    user_prompt_data=modelarmor_v1.DataItem(text=cleaned),
+                )
+            )
+        if method == "sanitizeModelResponse":
+            return client.sanitize_model_response(
+                request=modelarmor_v1.SanitizeModelResponseRequest(
+                    name=template_url,
+                    model_response_data=modelarmor_v1.DataItem(text=cleaned),
+                )
+            )
+        raise ValueError(f"Unsupported Model Armor method: {method}")
 
     def _screen_text(self, method: str, text: str) -> list[str] | None:
         """Screen text via Model Armor; fail-closed if API errors occur when active."""
@@ -136,22 +191,26 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
         client, template_url = resolved
 
         try:
-            if method == "sanitizeUserPrompt":
-                response = client.sanitize_user_prompt(
-                    request=modelarmor_v1.SanitizeUserPromptRequest(
-                        name=template_url,
-                        user_prompt_data=modelarmor_v1.DataItem(text=cleaned),
-                    )
+            try:
+                response = self._call_model_armor(client, method, template_url, cleaned)
+            except api_exceptions.Unauthenticated:
+                if self._injected_client:
+                    raise
+                # Refresh cached client once to handle rotated Agent Identity mTLS certs.
+                log_event(
+                    logger,
+                    "model_armor_client_refresh",
+                    "Refreshing Model Armor client after Unauthenticated response.",
+                    level=logging.WARNING,
+                    method=method,
                 )
-            elif method == "sanitizeModelResponse":
-                response = client.sanitize_model_response(
-                    request=modelarmor_v1.SanitizeModelResponseRequest(
-                        name=template_url,
-                        model_response_data=modelarmor_v1.DataItem(text=cleaned),
-                    )
-                )
-            else:
-                raise ValueError(f"Unsupported Model Armor method: {method}")
+                self._client = None
+                refreshed = self._get_client_and_template()
+                if refreshed is None:
+                    return None
+                client, template_url = refreshed
+                response = self._call_model_armor(client, method, template_url, cleaned)
+
             detected = parse_model_armor_response(response)
             if detected:
                 log_event(
@@ -171,6 +230,7 @@ class ModelArmorSafetyFilterPlugin(BasePlugin):
                 level=logging.ERROR,
                 method=method,
                 error_type=type(exc).__name__,
+                error_detail=str(exc)[:300],
             )
             return ["Safety Service Unavailable"]
 

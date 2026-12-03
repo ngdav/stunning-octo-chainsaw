@@ -74,6 +74,7 @@ PLANNING_MODEL = os.environ.get("PLANNING_MODEL", "gemini-3.1-pro-preview")
 
 # Strong references for fire-and-forget background memory tasks so GC never cancels them.
 _BACKGROUND_MEMORY_TASKS: set[asyncio.Task[None]] = set()
+_SCHEDULED_MEMORY_INVOCATIONS: set[str] = set()
 
 _SHARED_SAFETY_CONSTITUTION = """
 Strict safety & quality rules:
@@ -221,14 +222,24 @@ async def _persist_memory_async(callback_context: CallbackContext) -> None:
             "Completed asynchronous Memory Bank session persistence.",
             agent_name=getattr(callback_context, "agent_name", "unknown"),
         )
-    except ValueError:
-        # Local runners created without a memory_service (e.g., minimal unit tests).
-        log_event(
-            logger,
-            "memory_persistence_skipped",
-            "Skipping memory persistence because no memory service is configured.",
-            level=logging.DEBUG,
-        )
+    except ValueError as exc:
+        if "memory service is not available" in str(exc).lower():
+            # Local runners created without a memory_service (e.g., minimal unit tests).
+            log_event(
+                logger,
+                "memory_persistence_skipped",
+                "Skipping memory persistence because no memory service is configured.",
+                level=logging.DEBUG,
+            )
+        else:
+            log_event(
+                logger,
+                "memory_persistence_error",
+                "Memory Bank persistence raised ValueError.",
+                level=logging.ERROR,
+                error_type=type(exc).__name__,
+                error_detail=str(exc)[:300],
+            )
     except Exception as exc:
         log_event(
             logger,
@@ -236,6 +247,7 @@ async def _persist_memory_async(callback_context: CallbackContext) -> None:
             "Asynchronous Memory Bank persistence failed.",
             level=logging.ERROR,
             error_type=type(exc).__name__,
+            error_detail=str(exc)[:300],
         )
 
 
@@ -248,11 +260,20 @@ def _on_memory_task_done(task: asyncio.Task[None]) -> None:
             "Unhandled error in background memory persistence task.",
             level=logging.ERROR,
             error_type=type(exc).__name__,
+            error_detail=str(exc)[:300],
         )
 
 
 async def generate_memories_callback(callback_context: CallbackContext) -> None:
-    """Schedule non-blocking background Memory Bank extraction after each turn."""
+    """Schedule non-blocking background Memory Bank extraction once per invocation."""
+    invocation_id = getattr(callback_context, "invocation_id", None)
+    if isinstance(invocation_id, str) and invocation_id:
+        if invocation_id in _SCHEDULED_MEMORY_INVOCATIONS:
+            return
+        if len(_SCHEDULED_MEMORY_INVOCATIONS) > 1000:
+            _SCHEDULED_MEMORY_INVOCATIONS.clear()
+        _SCHEDULED_MEMORY_INVOCATIONS.add(invocation_id)
+
     task = asyncio.create_task(_persist_memory_async(callback_context))
     _BACKGROUND_MEMORY_TASKS.add(task)
     task.add_done_callback(_on_memory_task_done)
@@ -281,7 +302,9 @@ pantry_manager_agent = Agent(
     generate_content_config=types.GenerateContentConfig(temperature=0.1),
     instruction=PANTRY_MANAGER_INSTRUCTION,
     before_agent_callback=initialize_session_state,
+    after_agent_callback=generate_memories_callback,
     tools=[
+        PreloadMemoryTool(),
         get_pantry_inventory,
         guarded_update_pantry_tool,
         search_saved_recipes,
@@ -304,7 +327,9 @@ culinary_planner_agent = Agent(
     generate_content_config=types.GenerateContentConfig(temperature=0.2),
     instruction=CULINARY_PLANNER_INSTRUCTION,
     before_agent_callback=initialize_session_state,
+    after_agent_callback=generate_memories_callback,
     tools=[
+        PreloadMemoryTool(),
         get_pantry_inventory,
         save_meal_plan,
         get_meal_plan,

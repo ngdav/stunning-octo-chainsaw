@@ -12,7 +12,7 @@ import logging
 from pathlib import Path
 
 import agentplatform
-from agentplatform.types import ReasoningEngineContextSpec
+from vertexai.types import ReasoningEngineContextSpec
 
 from app.app_utils.memory_config import memory_bank_config
 from app.app_utils.structured_logging import configure_structured_logging, log_event

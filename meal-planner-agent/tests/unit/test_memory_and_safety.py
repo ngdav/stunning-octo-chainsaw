@@ -18,7 +18,12 @@ from google.cloud.modelarmor_v1.types import (
 from google.genai import types
 
 from app.agent import app as adk_app
-from app.agent import generate_memories_callback, root_agent
+from app.agent import (
+    culinary_planner_agent,
+    generate_memories_callback,
+    pantry_manager_agent,
+    root_agent,
+)
 from app.plugins.model_armor import ModelArmorSafetyFilterPlugin
 
 
@@ -76,8 +81,9 @@ class FakeModelArmorClient:
 
 
 def test_agent_memory_and_safety_plugin_wiring() -> None:
-    assert root_agent.after_agent_callback is generate_memories_callback
-    assert any(isinstance(t, PreloadMemoryTool) for t in root_agent.tools)
+    for agent in (root_agent, pantry_manager_agent, culinary_planner_agent):
+        assert agent.after_agent_callback is generate_memories_callback
+        assert any(isinstance(t, PreloadMemoryTool) for t in agent.tools)
     assert any(
         isinstance(p, ModelArmorSafetyFilterPlugin) for p in (adk_app.plugins or [])
     )
@@ -180,4 +186,20 @@ async def test_model_armor_cold_boot_no_env_does_not_crash() -> None:
             invocation_context=inv_ctx, user_message=msg
         )
         is None
+    )
+
+
+def test_model_armor_mtls_endpoint_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.plugins.model_armor import resolve_model_armor_endpoint
+
+    monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "always")
+    assert (
+        resolve_model_armor_endpoint("us-central1")
+        == "modelarmor.us-central1.rep.mtls.googleapis.com"
+    )
+
+    monkeypatch.setenv("GOOGLE_API_USE_MTLS_ENDPOINT", "never")
+    assert (
+        resolve_model_armor_endpoint("us-central1")
+        == "modelarmor.us-central1.rep.googleapis.com"
     )
