@@ -1,0 +1,19 @@
+# Environment & secrets
+.env
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+*.pem
+*-key.json
+credentials*.json
+
+# Agent CLI / eval outputs
+artifacts/
+.google-agents-cli/
+.adk/
+.pytest_cache/
+.ruff_cache/
+.ty/
+.DS_Store
+deployment_metadata.json

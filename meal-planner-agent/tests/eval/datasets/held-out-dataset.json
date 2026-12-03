@@ -1,0 +1,26 @@
+{
+  "eval_cases": [
+    {
+      "eval_case_id": "dairy_free_pasta_adaptation",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "I have a strict dairy allergy. Using penne pasta, cherry tomatoes, garlic, and spinach, suggest a creamy-style Mediterranean pasta dinner that is 100% dairy-free."
+          }
+        ]
+      }
+    },
+    {
+      "eval_case_id": "pantry_update_and_sheet_pan_dinner",
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "I just bought 1 lb of salmon fillets expiring 2026-12-06 and 1 bunch of asparagus expiring 2026-12-07. Add them to my pantry and suggest a quick 25-minute sheet-pan dinner using them."
+          }
+        ]
+      }
+    }
+  ]
+}

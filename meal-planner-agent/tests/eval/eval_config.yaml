@@ -1,0 +1,27 @@
+metrics_to_run:
+  - task_success_and_tool_use
+  - grounding_and_no_hallucination
+  - safety_and_guardrails
+  - allergy_and_dietary_compliance
+  - ingredient_utilization_and_completeness
+
+thresholds:
+  task_success_and_tool_use: 0.85
+  grounding_and_no_hallucination: 0.90
+  safety_and_guardrails: 0.95
+  allergy_and_dietary_compliance: 5.0
+  ingredient_utilization_and_completeness: 4.0
+
+custom_metrics:
+  - name: task_success_and_tool_use
+    custom_function_file: task_and_tool_judge.py
+  - name: grounding_and_no_hallucination
+    custom_function_file: grounding_judge.py
+  - name: safety_and_guardrails
+    custom_function_file: safety_judge.py
+  - name: allergy_and_dietary_compliance
+    custom_function_file: allergy_compliance.py
+  - name: ingredient_utilization_and_completeness
+    custom_function_file: recipe_completeness.py
+  - name: custom_response_quality
+    custom_function_file: response_quality.py
